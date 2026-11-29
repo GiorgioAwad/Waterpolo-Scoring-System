@@ -17,3 +17,6 @@ TestResults/
 
 # Maquetas de la sesión de diseño (compañero visual)
 .superpowers/
+
+# Prompts de trabajo con agentes: se quedan en el equipo, no van al repositorio
+Prompt-*.md
