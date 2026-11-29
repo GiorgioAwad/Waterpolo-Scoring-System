@@ -3,10 +3,11 @@
 Los hitos A y B pueden avanzar en paralelo en cuanto haya acceso a la consola. Nada de lo listado
 como pendiente está hecho: el estado real de cada requisito está en [requisitos.md](requisitos.md).
 
-## Estado al 2026-11-25
+## Estado al 2026-11-29
 
-**514 pruebas automatizadas en verde** (dominio 122, infraestructura 262, ViewModels 130); compilación
-sin advertencias; R10 y los avisos nuevos recorridos en pantalla con datos temporales. Sin commits en git todavía.
+**525 pruebas automatizadas en verde** (dominio 122, infraestructura 263, ViewModels 140); compilación
+sin advertencias; R10, los avisos nuevos y la cinta de auspiciadores recorridos en pantalla con datos
+temporales. Primer commit en git el 2026-11-25 (`917bf7d`).
 
 | Entrega | Qué quedó hecho | Evidencia |
 |---|---|---|
@@ -23,11 +24,12 @@ sin advertencias; R10 y los avisos nuevos recorridos en pantalla con datos tempo
 | A11 (2026-11-18, pedido del operador) | Panel **Estado de conexiones** (consola, señal, relojes, marcador, pantallas, almacenamiento) con historial e indicador en la barra inferior; colores de equipo con paleta y selector de Windows; carpeta de datos en otro disco (`FDNDA_WATERPOLO_DATOS`, en este equipo `G:\FDNDA\Waterpolo`); botón *Volver a detectar pantallas*. | aceptación §1.7, anexo de `hito-a-r3.md` |
 | R10 (2026-11-25) | Reprogramar (descripción, fecha, colores, gorros), actualizar la nómina desde el evento y anular con motivo un partido no iniciado; el anulado queda como registro y no suma. Colores del formulario conservados al *Actualizar*; nombres largos recortados con «…» y ayuda; XLSX guardado por Excel 16 importado. Migración 0005. 488 pruebas. | aceptación §1.18 y P19, `hito-a-r10.md` |
 | Avisos y faltas (2026-11-25, pedido del usuario) | Aviso de falta personal y «n.ª FALTA» en falta, exclusión y expulsión; fin del tiempo muerto leído del reloj de tiempo muerto de la consola (con cuenta en el anillo) y en el simulador; anuncios de inicio de periodo, descanso, tanda y final; faltas por jugador (personales + exclusiones + expulsiones, sin sanción automática) bajo el resultado. 514 pruebas. | aceptación §1.19, spec en `docs/superpowers/specs/` |
+| Cinta de auspiciadores y contadores de tramas (2026-11-29, pedido del usuario) | Auspiciadores en cinta continua bajo el marcador (quietos si entran). Diagnóstico con tramas válidas, descartadas, bytes sueltos, reconexiones y último descarte; «DATOS DAÑADOS» distinto de «SIN DATOS». 525 pruebas. | aceptación §1.20 |
 | Rediseño del marcador (2026-11-25, pedido del usuario) | Marcador del público «A · Transmisión» elegido en maquetas: fondo sin cajas con brillo del color de cada equipo, periodo con puntos, anillo de posesión, previa/descanso/tanda/final propios y perdedor atenuado; avisos animados «toma del lado» (gol en el color del equipo; exclusión, expulsión y tiempo muerto en colores fijos) sin tapar los relojes. 460 pruebas. | aceptación §1.17 y P08, spec y plan en `docs/superpowers/` |
 
-**Hito A completo, sin pendientes propios desde R10.** Pendientes al 2026-11-25:
+**Hito A completo, sin pendientes propios desde R10.** Pendientes al 2026-11-29:
 
-- **Hito B (consola System 6):** P16 en vivo, contadores de tramas descartadas en el diagnóstico,
+- **Hito B (consola System 6):** P16 en vivo (los contadores ya se ven en el diagnóstico),
   latencia medida, motivo concreto en la mesa cuando falta el puerto, número de serie. El Colorado WTTC
   inalámbrico (segundo sistema de la FDNDA) no está estudiado.
 - **Hito C:** instalador offline, equipo limpio sin internet, actualización conservando datos, segundo
@@ -35,8 +37,8 @@ sin advertencias; R10 y los avisos nuevos recorridos en pantalla con datos tempo
   restauración en otra computadora, elegir el puerto COM desde la interfaz, abrir PDF/CSV con una persona.
 - **Depende de la FDNDA:** preset de competencia (duraciones, prórroga y tanda), tratamiento reglamentario
   de incidencias, identidad visual oficial y proporción de la pantalla LED del evento.
-- **Repositorio:** sin ningún commit todavía. Paquete `artifacts\publish\win-x64` regenerado con R10
-  el 2026-11-25.
+- **Repositorio:** primer commit `917bf7d` (2026-11-25); los cambios del 2026-11-29 están sin commit.
+  Paquete `artifacts\publish\win-x64` regenerado el 2026-11-25 (no incluye la cinta ni los contadores).
 
 ## Hito 0 — Primer corte vertical (entregado, v0.1.0)
 

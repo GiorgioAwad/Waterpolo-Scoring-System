@@ -58,6 +58,42 @@ public class ColoradoSourceTests
     }
 
     [Fact]
+    public async Task Los_contadores_del_diagnostico_suman_lo_descartado_con_su_hora_y_siguen_tras_reconectar()
+    {
+        var time = new ManualTimeProvider();
+        var first = new FakeTransport();
+        var second = new FakeTransport();
+        var next = 0;
+        IReadOnlyList<FakeTransport> links = [first, second];
+        await using var source = new ColoradoSystem6TimingSource(
+            () => links[Math.Min(next++, links.Count - 1)], time, new NullLog(), delay: (_, _) => Task.CompletedTask);
+        await source.StartAsync();
+        await using var samples = source.ReadSnapshotsAsync().GetAsyncEnumerator();
+
+        first.Send(CtswpDecoderTests.Frame(game: " 3:00"));
+        await Next(samples);
+        var clean = source.Counters;
+
+        time.AdvanceMs(5_000);
+        var rejectedAt = time.GetUtcNow();
+        first.Send([0x41, 0x42, 0x43, .. CtswpDecoderTests.Frame(game: " 5:75"), .. CtswpDecoderTests.Frame(game: " 2:59")]);
+        await Next(samples);
+        var damaged = source.Counters;
+
+        time.AdvanceMs(5_000);
+        first.Send(CtswpDecoderTests.Frame(game: " 2:58")[..40]);
+        first.Disconnect(); // cable desenchufado a mitad de una trama
+        second.Send(CtswpDecoderTests.Frame(game: " 2:30"));
+        await Next(samples);
+        var reconnected = source.Counters;
+
+        Assert.Equal(new FrameCounters(1, 0, 0, 0, null), clean);
+        Assert.Equal(new FrameCounters(2, 1, 3, 0, rejectedAt), damaged);
+        Assert.Equal((3L, 2L, 3L, 1), (reconnected.ValidFrames, reconnected.InvalidFrames, reconnected.StrayBytes, reconnected.Reconnections));
+        Assert.Equal(time.GetUtcNow(), reconnected.LastRejectAtUtc);
+    }
+
+    [Fact]
     public async Task Al_perder_el_puerto_reconecta_con_una_sesion_nueva_y_sin_restos_de_la_anterior()
     {
         var first = new FakeTransport();

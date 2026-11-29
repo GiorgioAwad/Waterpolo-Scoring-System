@@ -78,6 +78,29 @@ public interface ITimingSource : IAsyncDisposable
     IAsyncEnumerable<TimingSnapshot> ReadSnapshotsAsync(CancellationToken ct = default);
 }
 
+/// <summary>
+/// Contadores de recepción de una fuente que decodifica tramas (la consola). Se acumulan desde el
+/// arranque del programa; no se reinician al reconectar.
+/// </summary>
+/// <param name="ValidFrames">Tramas completas y válidas.</param>
+/// <param name="InvalidFrames">Tramas descartadas: cortadas, de otra versión o con campos inválidos.</param>
+/// <param name="StrayBytes">Bytes recibidos fuera de cualquier trama (también descartados).</param>
+/// <param name="Reconnections">Conexiones recuperadas después de la primera.</param>
+/// <param name="LastRejectAtUtc">Hora del último descarte (trama o bytes sueltos); nulo si no hubo.</param>
+public readonly record struct FrameCounters(
+    long ValidFrames,
+    long InvalidFrames,
+    long StrayBytes,
+    int Reconnections,
+    DateTimeOffset? LastRejectAtUtc);
+
+/// <summary>Fuente que informa sus contadores de tramas para el diagnóstico (P16).</summary>
+public interface IFrameStatistics
+{
+    /// <summary>Contadores actuales. Se puede leer desde cualquier hilo.</summary>
+    FrameCounters Counters { get; }
+}
+
 /// <summary>Avance de una reproducción, para mostrarlo en la mesa.</summary>
 /// <param name="Position">Tiempo transcurrido de la grabación (no pasa de la duración).</param>
 /// <param name="Duration">Duración total de la grabación.</param>

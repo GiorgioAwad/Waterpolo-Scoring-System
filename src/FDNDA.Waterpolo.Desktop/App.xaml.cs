@@ -222,7 +222,8 @@ public partial class App : System.Windows.Application
             Catalog = catalogViewModel,
             Backups = backupsViewModel,
             Results = resultsViewModel,
-            Connections = new ConnectionStatusViewModel(timing, _scoreboard, new StorageProbe(paths.DatabasePath), time),
+            Connections = new ConnectionStatusViewModel(timing, _scoreboard, new StorageProbe(paths.DatabasePath), time,
+                frames: source as IFrameStatistics),
             Identity = identityHub,
             Replay = source as IReplayControl,
         };

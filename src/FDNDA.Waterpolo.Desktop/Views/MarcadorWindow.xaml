@@ -21,6 +21,16 @@
             </Style.Triggers>
         </Style>
 
+        <!-- Franja de auspiciadores: logos a su ancho natural, 96 de alto, 80 de separación -->
+        <ItemsPanelTemplate x:Key="SponsorRowPanel">
+            <StackPanel Orientation="Horizontal" />
+        </ItemsPanelTemplate>
+        <DataTemplate x:Key="SponsorLogo" DataType="{x:Type vm:SponsorView}">
+            <Image Margin="40,0" Height="96" MaxWidth="400"
+                   Source="{Binding Image, Converter={StaticResource ImageData}, ConverterParameter=192}"
+                   Style="{StaticResource IdentityImage}" AutomationProperties.Name="{Binding Name}" />
+        </DataTemplate>
+
         <SolidColorBrush x:Key="Muted" Color="#8FA3BC" />
         <SolidColorBrush x:Key="Amber" Color="#FFB020" />
 
@@ -492,7 +502,8 @@
                     </StackPanel>
                 </Grid>
 
-                <!-- Franja inferior: auspiciadores sobre un degradado muy suave -->
+                <!-- Franja inferior: auspiciadores sobre un degradado muy suave. Si los logos no entran, avanzan
+                     en cinta continua: la fila se repite detrás de sí misma (SponsorTicker, código asociado). -->
                 <Grid Height="144" VerticalAlignment="Bottom">
                     <Grid.Background>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
@@ -500,21 +511,31 @@
                             <GradientStop Color="#0CFFFFFF" Offset="1" />
                         </LinearGradientBrush>
                     </Grid.Background>
-                    <ItemsControl ItemsSource="{Binding Sponsors}" Margin="77,0" VerticalAlignment="Center" AutomationProperties.AutomationId="PublicSponsors"
-                                  Visibility="{Binding HasSponsors, Converter={StaticResource BoolToVisibility}}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <UniformGrid Rows="1" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate DataType="{x:Type vm:SponsorView}">
-                                <Image Margin="20,0" MaxHeight="96"
-                                       Source="{Binding Image, Converter={StaticResource ImageData}, ConverterParameter=192}"
-                                       Style="{StaticResource IdentityImage}" AutomationProperties.Name="{Binding Name}" />
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                    <Canvas x:Name="SponsorViewport" Margin="77,0" ClipToBounds="True" SizeChanged="OnSponsorLayoutChanged"
+                            Visibility="{Binding HasSponsors, Converter={StaticResource BoolToVisibility}}">
+                        <!-- Bordes que se desvanecen: los logos entran y salen suavemente. Coordenadas absolutas
+                             sobre la franja (1920 − 2 × 77 = 1766), no sobre el contenido, que es más ancho o más angosto. -->
+                        <Canvas.OpacityMask>
+                            <LinearGradientBrush MappingMode="Absolute" StartPoint="0,0" EndPoint="1766,0">
+                                <GradientStop Color="#00000000" Offset="0" />
+                                <GradientStop Color="#FF000000" Offset="0.05" />
+                                <GradientStop Color="#FF000000" Offset="0.95" />
+                                <GradientStop Color="#00000000" Offset="1" />
+                            </LinearGradientBrush>
+                        </Canvas.OpacityMask>
+                        <StackPanel x:Name="SponsorTrack" Orientation="Horizontal" Height="144">
+                            <StackPanel.RenderTransform>
+                                <TranslateTransform x:Name="SponsorShift" />
+                            </StackPanel.RenderTransform>
+                            <ItemsControl x:Name="SponsorRow" ItemsSource="{Binding Sponsors}" VerticalAlignment="Center"
+                                          SizeChanged="OnSponsorLayoutChanged" AutomationProperties.AutomationId="PublicSponsors"
+                                          ItemsPanel="{StaticResource SponsorRowPanel}" ItemTemplate="{StaticResource SponsorLogo}" />
+                            <!-- Copia de la fila para que la cinta no tenga corte; solo se ve cuando avanza -->
+                            <ItemsControl x:Name="SponsorRowCopy" ItemsSource="{Binding Sponsors}" VerticalAlignment="Center" Visibility="Collapsed"
+                                          AutomationProperties.AutomationId="PublicSponsorsCopy"
+                                          ItemsPanel="{StaticResource SponsorRowPanel}" ItemTemplate="{StaticResource SponsorLogo}" />
+                        </StackPanel>
+                    </Canvas>
                 </Grid>
 
                 <!-- Anuncio del centro: brillo suave que cruza toda la pantalla; no tapa los relojes -->

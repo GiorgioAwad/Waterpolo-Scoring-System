@@ -50,7 +50,7 @@ public interface IColoradoFrameDecoder
 /// conexión nueva es una sesión nueva (no se mezclan valores). Sin puerto configurado, arrancar
 /// devuelve «no disponible»: nunca simula éxito ni cambia a otra fuente.
 /// </summary>
-public sealed class ColoradoSystem6TimingSource : ITimingSource
+public sealed class ColoradoSystem6TimingSource : ITimingSource, IFrameStatistics
 {
     public const string NotConfiguredMessage =
         "Falta configurar el puerto de la consola Colorado: inicie el programa con «--puerto COMx» " +
@@ -76,6 +76,8 @@ public sealed class ColoradoSystem6TimingSource : ITimingSource
     private int _connections;
     private long _validFrames;
     private long _invalidFrames;
+    private long _strayBytes;
+    private long _lastRejectTicks; // UtcTicks del último descarte; 0 = ninguno
 
     /// <summary>Consola sin puerto configurado: arrancar devuelve «no disponible».</summary>
     public ColoradoSystem6TimingSource()
@@ -114,6 +116,21 @@ public sealed class ColoradoSystem6TimingSource : ITimingSource
 
     /// <summary>Conexiones recuperadas después de la primera.</summary>
     public int Reconnections => Math.Max(0, Volatile.Read(ref _connections) - 1);
+
+    /// <summary>Contadores para el diagnóstico: válidas, descartadas, bytes sueltos, reconexiones y último descarte.</summary>
+    public FrameCounters Counters
+    {
+        get
+        {
+            var ticks = Interlocked.Read(ref _lastRejectTicks);
+            return new FrameCounters(
+                ValidFrames,
+                InvalidFrames,
+                Interlocked.Read(ref _strayBytes),
+                Reconnections,
+                ticks == 0 ? null : new DateTimeOffset(ticks, TimeSpan.Zero));
+        }
+    }
 
     public Task<TimingStartResult> StartAsync(CancellationToken ct = default)
     {
@@ -164,7 +181,8 @@ public sealed class ColoradoSystem6TimingSource : ITimingSource
             {
                 await transport.OpenAsync(ct).ConfigureAwait(false);
                 var session = Guid.NewGuid();
-                _decoder.Reset();
+                _decoder.Reset(); // una trama a medias de la conexión anterior cuenta como descartada
+                SyncCounters();
                 var connection = Interlocked.Increment(ref _connections);
                 lastFailure = null;
                 _log?.Info(connection == 1
@@ -221,8 +239,7 @@ public sealed class ColoradoSystem6TimingSource : ITimingSource
     private bool Publish(ReadOnlySpan<byte> bytes, Guid session)
     {
         var readings = _decoder.Feed(bytes);
-        Interlocked.Exchange(ref _validFrames, _decoder.ValidFrames);
-        Interlocked.Exchange(ref _invalidFrames, _decoder.InvalidFrames);
+        SyncCounters();
         foreach (var reading in readings)
         {
             _channel.Writer.TryWrite(new TimingSnapshot(
@@ -241,5 +258,20 @@ public sealed class ColoradoSystem6TimingSource : ITimingSource
         }
 
         return readings.Count > 0;
+    }
+
+    /// <summary>Copia los contadores del decodificador y anota la hora si hubo descartes nuevos.</summary>
+    private void SyncCounters()
+    {
+        var invalid = _decoder.InvalidFrames;
+        var stray = _decoder.DiscardedBytes;
+        var rejected = invalid > Interlocked.Read(ref _invalidFrames) || stray > Interlocked.Read(ref _strayBytes);
+        Interlocked.Exchange(ref _validFrames, _decoder.ValidFrames);
+        Interlocked.Exchange(ref _invalidFrames, invalid);
+        Interlocked.Exchange(ref _strayBytes, stray);
+        if (rejected)
+        {
+            Interlocked.Exchange(ref _lastRejectTicks, _time.GetUtcNow().UtcTicks);
+        }
     }
 }

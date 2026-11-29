@@ -98,6 +98,7 @@ public class CtswpDecoderTests
 
         Assert.Empty(readings);
         Assert.Equal(0L, decoder.ValidFrames);
+        Assert.Equal(1L, decoder.InvalidFrames); // la trama cortada por la desconexión se cuenta
     }
 
     [Theory]

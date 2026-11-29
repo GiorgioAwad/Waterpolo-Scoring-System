@@ -654,6 +654,49 @@ en ninguna captura (solo se comprobó que se programan); el fin del tiempo muert
 (solo con sus capturas grabadas); pantalla completa, segundo monitor y LED (hito C). Si la consola dejara
 el campo en blanco un instante durante un tiempo muerto, se contaría un fin falso: no se vio en las capturas.
 
+### 1.20 Cinta de auspiciadores y contadores de tramas en el diagnóstico (2026-11-29)
+
+Pedido del usuario: un carrusel de auspiciadores abajo en el marcador (eligió «cinta continua») y mostrar
+en el diagnóstico las tramas descartadas de la consola (parte de P16 que no necesita la consola).
+
+**Cinta de auspiciadores.** Los logos van a su ancho natural (96 de alto en el lienzo de 1920 × 1080, hasta
+400 de ancho, 80 de separación). Si entran en la franja (1766) quedan quietos y centrados; si no, avanzan de
+derecha a izquierda a 70 unidades por segundo y la fila se repite detrás de sí misma, sin corte; los bordes
+de la franja se desvanecen. Siguen siendo hasta 8 auspiciadores por evento.
+
+**Contadores de tramas.** La consola informa tramas válidas, descartadas, bytes sueltos, reconexiones y la
+hora del último descarte (`IFrameStatistics`). El panel *Estado de conexiones* los muestra en el detalle de
+la consola y se refresca cada 2 s. Si no llega nada válido pero sí bytes descartados en los últimos 5 s, la
+consola figura **«DATOS DAÑADOS»** (rojo, con la indicación de revisar que el cable esté en COM PORT 2), en
+lugar de «SIN DATOS». Con la consola conectada, los descartes se anotan en el historial como mucho una vez
+por minuto, sin contar como contingencia. Una trama a medias al reconectar ahora cuenta como descartada.
+
+**Automatizada — 525 pruebas, 0 fallos** (dominio 122, infraestructura 263, ViewModels 140). Nuevas o
+ajustadas:
+
+| Comprobación | Prueba |
+|---|---|
+| Contadores acumulados: bytes sueltos, trama inválida y trama cortada por la desconexión; hora del último descarte; siguen tras reconectar. | `Los_contadores_del_diagnostico_suman_lo_descartado_con_su_hora_y_siguen_tras_reconectar`, `Reset_descarta_la_trama_a_medias` (ahora la cuenta). |
+| Detalle de la consola con «Tramas válidas: 1,234 · descartadas: 0 · …»; sin contadores el detalle no cambia. | `Con_la_consola_conectada_el_diagnostico_muestra_las_tramas_recibidas_y_descartadas`, `Sin_contadores_de_tramas_el_detalle_de_la_consola_no_cambia`. |
+| Descartes con la consola conectada: al historial una vez por minuto, sin contingencia. | `Las_tramas_descartadas_con_la_consola_conectada_se_anotan_en_el_historial_una_vez_por_minuto`. |
+| «DATOS DAÑADOS» distinto de «SIN DATOS», y vuelta a «SIN DATOS» cuando dejan de llegar. | `Si_solo_llegan_datos_danados_el_diagnostico_lo_distingue_de_no_recibir_nada`. |
+| Cinta: quieta y centrada si entra; una vuelta por fila a velocidad constante si no; sin medidas, quieta. | `SponsorTickerTests` (6). |
+
+**Recorrido en el ejecutable** (`scripts\verificar-cinta-auspiciadores-ui.ps1`, `bin` Release, perfil demo
+con datos aislados bajo `artifacts\verificacion-cinta-…`, marcador en ventana 1280×720, capturas con
+PrintWindow, sin teclas): plantilla de ejemplo con 3 auspiciadores → quietos y centrados (misma posición en
+dos lecturas separadas 1,5 s), sin la copia de la fila; con 8 → la copia aparece y el primer logo pasa de
+x=366 a x=275 en ~2 s; con el partido iniciado, reloj y posesión visibles sobre la cinta. Revisadas las
+capturas.
+
+**Hallazgo corregido en el recorrido:** el desvanecido de los bordes se calculaba sobre el contenido y no
+sobre la franja: con 3 logos borroneaba los de los extremos y con 8 el borde derecho cortaba en seco. Pasó a
+coordenadas absolutas de la franja.
+
+**No verificado:** los contadores con la consola real (P16 en vivo) y su refresco en pantalla (solo con
+pruebas); la cinta a pantalla completa, en un segundo monitor y en el LED (hito C); la fluidez de la cinta
+durante un partido completo.
+
 ## 2. Criterios del piloto
 
 | N.º | Criterio | Pasos | Resultado esperado | Nivel | Evidencia | Estado |
@@ -673,7 +716,7 @@ el campo en blanco un instante durante un tiempo muerto, se contaría un fin fal
 | P13 | Respaldo y restauración. | Respaldar, instalar en otro equipo, restaurar. | Se conservan partidos, incidencias, imágenes y configuración; no se restaura en pleno partido. | Automatizada + visual + equipo real | §1.9; `El_respaldo_es_una_copia_integra…`; `IncidentMigrationTests` (§1.4). | **Parcial**: respaldo, restauración en otra carpeta de datos, rechazo en pleno partido, vuelta atrás e imágenes (§1.11) verificados; falta otro equipo (hito C). |
 | P14 | Colorado: inicio y pausa. | Iniciar y detener el reloj en la consola. | Mesa y público lo reflejan; una pausa no se muestra como pérdida de señal. | Equipo real | — | **Verificado con equipo real** (2026-11-24, consola de la FDNDA por COM PORT 2; operador y registro): la mesa baja con la consola y una pausa de 30 s no se muestra como pérdida. Latencia no medida. |
 | P15 | Colorado: reinicio del reloj y reset de posesión. | Cargar un periodo; reset completo y alterno. | Ambos relojes coinciden con la consola. | Equipo real | — | **Verificado con equipo real** (2026-11-24): Reset → 28 y tecla «18» → 18 coinciden con la consola. Carga de periodo: ver nota de §1.16. |
-| P16 | Colorado: dato inválido. | Reproducir tramas fragmentadas, concatenadas, inválidas y fuera de rango. | Solo se publican muestras válidas; el resto se descarta y se cuenta en el diagnóstico. | Automatizada + equipo real | — | **Parte automatizada ejecutada** (§1.15, con capturas reales). Falta con la consola en vivo y mostrar los contadores en el diagnóstico (hoy van al registro). |
+| P16 | Colorado: dato inválido. | Reproducir tramas fragmentadas, concatenadas, inválidas y fuera de rango. | Solo se publican muestras válidas; el resto se descarta y se cuenta en el diagnóstico. | Automatizada + equipo real | — | **Parte automatizada ejecutada** (§1.15, con capturas reales). Desde el 2026-11-29 los contadores (válidas, descartadas, bytes sueltos, reconexiones, último descarte) se ven en el diagnóstico, que distingue «DATOS DAÑADOS» de «SIN DATOS» (§1.20). Falta con la consola en vivo: desenchufar el cable de audio varias veces con el reloj en marcha y ver que solo suben los descartes. |
 | P17 | Colorado: pérdida y reconexión. | Desconectar el cable en juego y en pausa; reconectar. | Aviso y relojes sin mostrarse como vigentes; al volver, datos nuevos válidos. | Equipo real | — | **Verificado con equipo real** (2026-11-24): cable USB desenchufado en juego y en pausa; la mesa pasó a «sin señal» ~1 s después de cerrarse el puerto y volvió sola al reconectar (reconexiones 1 y 2 en el registro). La reconexión puede tardar hasta 5 s por la espera entre intentos. |
 | P18 | Operación sin internet. | Wi-Fi apagado durante un partido completo. | Todo funciona; no hay intentos de conexión. | Equipo real | — | Pendiente (hito C). Por diseño no hay código de red. |
 | P20 | Estado de conexiones. | Durante un partido: cortar la señal, desconectar la pantalla del público, cerrar el marcador; volver a conectar. | El panel y la barra inferior pasan a rojo o ámbar con el motivo y la hora; al volver, verde; el historial conserva la secuencia. La consola solo figura «Conectada» con datos válidos. | Automatizada + visual + equipo real | §1.7 | **Parcial:** verificado con el simulador y una pantalla; consola real (hito B) y segundo monitor (hito C) pendientes. |

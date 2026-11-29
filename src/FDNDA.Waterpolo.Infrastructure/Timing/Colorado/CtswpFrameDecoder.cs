@@ -91,8 +91,14 @@ public sealed class CtswpFrameDecoder : IColoradoFrameDecoder
         return readings;
     }
 
+    /// <summary>Descarta el estado parcial (al reconectar). Una trama a medias cuenta como descartada.</summary>
     public void Reset()
     {
+        if (_inFrame)
+        {
+            InvalidFrames++; // cortada por la desconexión
+        }
+
         _inFrame = false;
         _body.Clear();
     }

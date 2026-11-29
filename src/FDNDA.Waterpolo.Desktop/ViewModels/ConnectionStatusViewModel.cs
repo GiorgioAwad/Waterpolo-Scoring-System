@@ -72,6 +72,12 @@ public sealed partial class ConnectionStatusViewModel : ObservableObject, IDispo
     /// <summary>Por debajo de este espacio libre el almacenamiento queda en aviso.</summary>
     public const long LowDiskBytes = 1L * 1024 * 1024 * 1024;
 
+    /// <summary>Un descarte más reciente que esto cuenta como «llegan datos dañados».</summary>
+    public static readonly TimeSpan RecentRejectWindow = TimeSpan.FromSeconds(5);
+
+    /// <summary>Con la consola conectada, los descartes se anotan en el historial como mucho una vez por minuto.</summary>
+    public static readonly TimeSpan RejectHistoryInterval = TimeSpan.FromMinutes(1);
+
     private const int MaxHistory = 100;
 
     private readonly ITimingFeed _timing;
@@ -80,14 +86,31 @@ public sealed partial class ConnectionStatusViewModel : ObservableObject, IDispo
     private readonly TimeProvider _time;
     private readonly SynchronizationContext _ui;
     private readonly ITimer? _storageTimer;
+    private readonly IFrameStatistics? _frames;
+    private readonly ITimer? _framesTimer;
+    private long _reportedInvalidFrames;
+    private DateTimeOffset? _rejectsRecordedAtUtc;
     private TimingView _view;
     private SignalState? _previousSignal;
     private DateTimeOffset? _signalLostAtUtc;
     private bool _initialized;
 
-    public ConnectionStatusViewModel(ITimingFeed timing, IScoreboardHost scoreboard, IStorageProbe storage, TimeProvider time, bool watchStorage = true)
+    /// <param name="frames">
+    /// Contadores de tramas de la consola, si la fuente activa los informa. Con ellos el panel muestra lo
+    /// recibido y lo descartado, y distingue «sin datos» de «datos dañados».
+    /// </param>
+    /// <param name="watchFrames">Refresca los contadores cada 2 s aunque no cambie la señal (en pruebas, falso).</param>
+    public ConnectionStatusViewModel(
+        ITimingFeed timing,
+        IScoreboardHost scoreboard,
+        IStorageProbe storage,
+        TimeProvider time,
+        bool watchStorage = true,
+        IFrameStatistics? frames = null,
+        bool watchFrames = true)
     {
         _timing = timing;
+        _frames = frames;
         _scoreboard = scoreboard;
         _storage = storage;
         _time = time;
@@ -115,6 +138,11 @@ public sealed partial class ConnectionStatusViewModel : ObservableObject, IDispo
         {
             _storageTimer = time.CreateTimer(_ => _ui.Post(__ => CheckStorage(), null), null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
         }
+
+        if (frames is not null && watchFrames)
+        {
+            _framesTimer = time.CreateTimer(_ => _ui.Post(__ => RefreshFrameCounters(), null), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
+        }
     }
 
     public IReadOnlyList<ConnectionItem> Items { get; }
@@ -134,6 +162,16 @@ public sealed partial class ConnectionStatusViewModel : ObservableObject, IDispo
 
     public ConnectionItem Item(string key) => Items.Single(i => i.Key == key);
 
+    /// <summary>
+    /// Vuelve a leer los contadores de tramas. Lo llama un temporizador: si la consola manda solo datos
+    /// dañados la señal no cambia, pero el panel debe decirlo.
+    /// </summary>
+    public void RefreshFrameCounters()
+    {
+        EvaluateTiming();
+        UpdateOverall();
+    }
+
     /// <summary>Vuelve a comprobar todo, incluido el almacenamiento.</summary>
     [RelayCommand]
     private void CheckNow()
@@ -145,6 +183,7 @@ public sealed partial class ConnectionStatusViewModel : ObservableObject, IDispo
     public void Dispose()
     {
         _storageTimer?.Dispose();
+        _framesTimer?.Dispose();
         _timing.Changed -= OnTimingChanged;
         _scoreboard.StateChanged -= OnScoreboardChanged;
         _scoreboard.Notice -= OnScoreboardNotice;
@@ -194,6 +233,9 @@ public sealed partial class ConnectionStatusViewModel : ObservableObject, IDispo
         }
 
         var since = _signalLostAtUtc is { } lost ? $" desde las {Clock(lost)}" : string.Empty;
+        var counters = _frames?.Counters;
+        var frames = counters is { } c ? " " + FramesText(c) : string.Empty;
+        var damaged = counters?.LastRejectAtUtc is { } rejected && _time.GetUtcNow() - rejected <= RecentRejectWindow;
 
         // Consola: solo «conectada» si la fuente activa es la consola y hay muestras vigentes.
         if (view.Source != ClockSource.ColoradoSystem6)
@@ -206,16 +248,22 @@ public sealed partial class ConnectionStatusViewModel : ObservableObject, IDispo
             switch (view.Signal)
             {
                 case SignalState.Live:
-                    Set(ColoradoKey, ConnectionLevel.Ok, "Conectada", "Se reciben datos válidos de la consola.");
+                    Set(ColoradoKey, ConnectionLevel.Ok, "Conectada", "Se reciben datos válidos de la consola." + frames);
+                    RecordRejects(counters);
+                    break;
+                case SignalState.Waiting or SignalState.Lost when damaged:
+                    Set(ColoradoKey, ConnectionLevel.Fault, "DATOS DAÑADOS" + since,
+                        "Llegan datos por el puerto, pero ninguna trama es válida. Revise que el cable esté en el COM PORT 2 de la consola " +
+                        "y bien ajustado; los relojes se muestran sin señal." + frames);
                     break;
                 case SignalState.Waiting:
-                    Set(ColoradoKey, ConnectionLevel.Warning, "Esperando datos", "La lectura inició, pero aún no llega ninguna muestra válida. Revise el cable y la consola.");
+                    Set(ColoradoKey, ConnectionLevel.Warning, "Esperando datos", "La lectura inició, pero aún no llega ninguna muestra válida. Revise el cable y la consola." + frames);
                     break;
                 case SignalState.Lost:
-                    Set(ColoradoKey, ConnectionLevel.Fault, "SIN DATOS" + since, "Dejaron de llegar datos de la consola. Revise el cable y la consola; los relojes se muestran sin señal.");
+                    Set(ColoradoKey, ConnectionLevel.Fault, "SIN DATOS" + since, "Dejaron de llegar datos de la consola. Revise el cable y la consola; los relojes se muestran sin señal." + frames);
                     break;
                 case SignalState.Intermission:
-                    Set(ColoradoKey, ConnectionLevel.Ok, "En descanso", "La consola no envía datos durante el descanso entre periodos; vuelven al empezar el periodo siguiente.");
+                    Set(ColoradoKey, ConnectionLevel.Ok, "En descanso", "La consola no envía datos durante el descanso entre periodos; vuelven al empezar el periodo siguiente." + frames);
                     break;
                 default:
                     Set(ColoradoKey, ConnectionLevel.Fault, "NO DISPONIBLE", view.Notice ?? "La lectura de la consola no está disponible.");
@@ -245,6 +293,36 @@ public sealed partial class ConnectionStatusViewModel : ObservableObject, IDispo
 
         EvaluateClock(GameClockKey, view.GameClock, ClockFormatter.GameClockUnavailable, view.Signal);
         EvaluateClock(ShotClockKey, view.ShotClock, ClockFormatter.ShotClockUnavailable, view.Signal);
+    }
+
+    /// <summary>Resumen de los contadores: «Tramas válidas: 1,234 · descartadas: 3 · bytes sueltos: 0 (último descarte a las …) · reconexiones: 1.».</summary>
+    private static string FramesText(FrameCounters c)
+    {
+        var last = c.LastRejectAtUtc is { } at ? $" (último descarte a las {Clock(at)})" : string.Empty;
+        return string.Create(MatchTexts.Culture,
+            $"Tramas válidas: {c.ValidFrames:N0} · descartadas: {c.InvalidFrames:N0} · bytes sueltos: {c.StrayBytes:N0}{last} · reconexiones: {c.Reconnections:N0}.");
+    }
+
+    /// <summary>Con la consola conectada, anota en el historial las tramas descartadas, como mucho una vez por minuto.</summary>
+    private void RecordRejects(FrameCounters? counters)
+    {
+        if (counters is not { } c || c.InvalidFrames <= _reportedInvalidFrames || !_initialized)
+        {
+            return;
+        }
+
+        var now = _time.GetUtcNow();
+        if (_rejectsRecordedAtUtc is { } previous && now - previous < RejectHistoryInterval)
+        {
+            return;
+        }
+
+        var count = c.InvalidFrames - _reportedInvalidFrames;
+        var what = count == 1 ? "1 trama dañada" : string.Create(MatchTexts.Culture, $"{count:N0} tramas dañadas");
+        Record(ConnectionLevel.Warning, string.Create(MatchTexts.Culture,
+            $"Consola Colorado System 6: se descartaron {what} (en total {c.InvalidFrames:N0}); las lecturas válidas siguen llegando."));
+        _reportedInvalidFrames = c.InvalidFrames;
+        _rejectsRecordedAtUtc = now;
     }
 
     private void EvaluateClock(string key, ClockReading reading, string placeholder, SignalState signal)

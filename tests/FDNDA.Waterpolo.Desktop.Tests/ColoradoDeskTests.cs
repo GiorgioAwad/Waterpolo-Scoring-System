@@ -87,6 +87,93 @@ public class ColoradoDeskTests
         Assert.DoesNotContain(status.History, e => e.Level is ConnectionLevel.Fault or ConnectionLevel.Warning);
     }
 
+    [Fact]
+    public void Con_la_consola_conectada_el_diagnostico_muestra_las_tramas_recibidas_y_descartadas()
+    {
+        var time = new ManualTimeProvider();
+        var frames = new FakeFrames { Counters = new FrameCounters(1234, 0, 0, 0, null) };
+        var status = StatusWithFrames(new FakeTiming { Current = ConsoleLive }, frames, time, out _);
+
+        var console = status.Item(ColoradoKey);
+        Assert.Equal((ConnectionLevel.Ok, "Conectada"), (console.Level, console.StateText));
+        Assert.Contains("Tramas válidas: 1,234 · descartadas: 0 · bytes sueltos: 0 · reconexiones: 0.", console.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Las_tramas_descartadas_con_la_consola_conectada_se_anotan_en_el_historial_una_vez_por_minuto()
+    {
+        var time = new ManualTimeProvider();
+        var frames = new FakeFrames { Counters = new FrameCounters(100, 0, 0, 0, null) };
+        var status = StatusWithFrames(new FakeTiming { Current = ConsoleLive }, frames, time, out _);
+
+        frames.Counters = new FrameCounters(110, 2, 0, 0, time.GetUtcNow());
+        status.RefreshFrameCounters();
+        time.AdvanceMs(10_000);
+        frames.Counters = new FrameCounters(120, 3, 0, 0, time.GetUtcNow());
+        status.RefreshFrameCounters(); // dentro del mismo minuto: no se anota otra vez
+        var withinMinute = status.History.Count(e => e.Message.Contains("descartaron", StringComparison.Ordinal));
+        time.AdvanceMs(60_000);
+        status.RefreshFrameCounters();
+
+        var entries = status.History.Where(e => e.Message.Contains("descartaron", StringComparison.Ordinal)).Select(e => e.Message).ToList();
+        Assert.Equal(1, withinMinute);
+        Assert.Equal(
+            [
+                "Consola Colorado System 6: se descartaron 1 trama dañada (en total 3); las lecturas válidas siguen llegando.",
+                "Consola Colorado System 6: se descartaron 2 tramas dañadas (en total 2); las lecturas válidas siguen llegando.",
+            ],
+            entries);
+        Assert.Equal(ConnectionLevel.Ok, status.Item(ColoradoKey).Level); // las lecturas válidas siguen: no es contingencia
+        Assert.Contains("último descarte a las", status.Item(ColoradoKey).Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Si_solo_llegan_datos_danados_el_diagnostico_lo_distingue_de_no_recibir_nada()
+    {
+        var time = new ManualTimeProvider();
+        var frames = new FakeFrames { Counters = new FrameCounters(50, 0, 0, 0, null) };
+        var status = StatusWithFrames(new FakeTiming { Current = ConsoleLive }, frames, time, out var timing);
+        var lost = ConsoleLive with { Signal = SignalState.Lost, GameClock = ClockReading.NotAvailable, ShotClock = ClockReading.NotAvailable };
+
+        timing.Raise(lost);
+        var silent = status.Item(ColoradoKey).StateText;
+
+        frames.Counters = new FrameCounters(50, 4, 300, 0, time.GetUtcNow()); // p. ej. el cable en otro puerto de la consola
+        status.RefreshFrameCounters();
+        var damaged = (status.Item(ColoradoKey).Level, status.Item(ColoradoKey).StateText, status.Item(ColoradoKey).Detail);
+
+        time.AdvanceMs(6_000); // dejan de llegar incluso los datos dañados
+        status.RefreshFrameCounters();
+
+        Assert.StartsWith("SIN DATOS", silent, StringComparison.Ordinal);
+        Assert.Equal(ConnectionLevel.Fault, damaged.Level);
+        Assert.StartsWith("DATOS DAÑADOS", damaged.StateText, StringComparison.Ordinal);
+        Assert.Contains("COM PORT 2", damaged.Detail, StringComparison.Ordinal);
+        Assert.Contains("descartadas: 4 · bytes sueltos: 300", damaged.Detail, StringComparison.Ordinal);
+        Assert.StartsWith("SIN DATOS", status.Item(ColoradoKey).StateText, StringComparison.Ordinal);
+        Assert.Contains(status.History, e => e.Message.StartsWith("Consola Colorado System 6: DATOS DAÑADOS", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Sin_contadores_de_tramas_el_detalle_de_la_consola_no_cambia()
+    {
+        var status = Status(new FakeTiming { Current = ConsoleLive }, out _);
+
+        Assert.Equal("Se reciben datos válidos de la consola.", status.Item(ColoradoKey).Detail);
+    }
+
+    private static ConnectionStatusViewModel StatusWithFrames(FakeTiming feed, FakeFrames frames, ManualTimeProvider time, out FakeTiming timing)
+    {
+        timing = feed;
+        return WithImmediateContext(() => new ConnectionStatusViewModel(
+            feed, new ScoreboardHost(), new FakeStorage(), time, watchStorage: false, frames: frames, watchFrames: false));
+    }
+
+    private sealed class FakeFrames : IFrameStatistics
+    {
+        public FrameCounters Counters { get; set; }
+    }
+
     private static MesaViewModel Mesa(TestDesk desk, TempStorage storage, FakeTiming feed) =>
         WithImmediateContext(() => new MesaViewModel(desk.Operations, desk.Queries, desk.Hub, feed, null, desk.Operator,
             new ScoreboardHost(), new Prompts(), new ScoreboardSettings(),

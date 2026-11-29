@@ -1,10 +1,12 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
+using FDNDA.Waterpolo.Desktop.Presentation;
 using FDNDA.Waterpolo.Desktop.Services;
 using FDNDA.Waterpolo.Desktop.ViewModels;
 
@@ -266,6 +268,40 @@ public partial class MarcadorWindow : Window
     {
         ease.Freeze();
         return ease;
+    }
+
+    // ---------- Franja de auspiciadores en cinta continua ----------
+
+    private double _tickerRowWidth = double.NaN;
+
+    /// <summary>
+    /// Cambió el ancho de la fila de logos o de la franja: si entran, quedan quietos y centrados; si no,
+    /// la fila y su copia avanzan una vuelta (el ancho de una fila) y se repite sin corte.
+    /// </summary>
+    private void OnSponsorLayoutChanged(object sender, SizeChangedEventArgs e)
+    {
+        var rowWidth = SponsorRow.ActualWidth;
+        var plan = SponsorTicker.Plan(rowWidth, SponsorViewport.ActualWidth);
+        Canvas.SetLeft(SponsorTrack, plan.Offset);
+        SponsorRowCopy.Visibility = plan.Scrolls ? Visibility.Visible : Visibility.Collapsed;
+
+        if (!plan.Scrolls)
+        {
+            _tickerRowWidth = double.NaN;
+            SponsorShift.BeginAnimation(TranslateTransform.XProperty, null);
+            SponsorShift.X = 0;
+            return;
+        }
+
+        if (Math.Abs(rowWidth - _tickerRowWidth) < 0.5)
+        {
+            return; // la cinta ya avanza con este ancho: no se reinicia
+        }
+
+        _tickerRowWidth = rowWidth;
+        var loop = new DoubleAnimation(0, -rowWidth, new Duration(plan.Cycle)) { RepeatBehavior = RepeatBehavior.Forever };
+        loop.Freeze();
+        SponsorShift.BeginAnimation(TranslateTransform.XProperty, loop);
     }
 
     private void OnSettingsChanged(object? sender, PropertyChangedEventArgs e)
